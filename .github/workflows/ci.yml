@@ -44,6 +44,7 @@ jobs:
     permissions:
       contents: read
       packages: write
+      id-token: write
     strategy:
       fail-fast: false
       matrix:
@@ -78,3 +79,22 @@ jobs:
       - name: Push image
         if: github.event_name == 'push'
         run: docker push "$IMAGE:${{ github.sha }}"
+
+      - name: Install Cosign
+        if: github.event_name == 'push'
+        uses: sigstore/cosign-installer@v3
+
+      - name: Sign image (keyless)
+        if: github.event_name == 'push'
+        run: |
+          DIGEST_REF=$(docker inspect --format='{{index .RepoDigests 0}}' "$IMAGE:${{ github.sha }}")
+          echo "DIGEST_REF=$DIGEST_REF" >> "$GITHUB_ENV"
+          cosign sign --yes "$DIGEST_REF"
+
+      - name: Verify signature
+        if: github.event_name == 'push'
+        run: |
+          cosign verify \
+            --certificate-identity-regexp "^https://github.com/${{ github.repository }}/" \
+            --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+            "$DIGEST_REF"
