@@ -31,7 +31,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: payments-api
-          image: payflow/payments-api:0.1.0
+          image: ghcr.io/durojayeesther090-rgb/payflow-payments-api:a55471f45db7878b68e582c1f9ad4b3519b31e62
           imagePullPolicy: IfNotPresent
           ports:
             - containerPort: 8000
