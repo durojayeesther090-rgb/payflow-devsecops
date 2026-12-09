@@ -1,76 +1,40 @@
-apiVersion: kyverno.io/v1
-kind: ClusterPolicy
+apiVersion: policies.kyverno.io/v1
+kind: ValidatingPolicy
 metadata:
   name: payflow-pod-hardening
 spec:
-  validationFailureAction: Enforce
-  background: true
-  rules:
-    - name: allowed-registries
-      match:
-        any:
-          - resources:
-              kinds: ["Pod"]
-              namespaces: ["payflow"]
-      validate:
-        message: "Images must come from ghcr.io/durojayeesther090-rgb/ or be the approved postgres image."
-        pattern:
-          spec:
-            containers:
-              - image: "ghcr.io/durojayeesther090-rgb/* | postgres:16-alpine"
+  validationActions: [Deny]
+  matchConstraints:
+    namespaceSelector:
+      matchLabels:
+        kubernetes.io/metadata.name: payflow
+    resourceRules:
+      - apiGroups: ['']
+        apiVersions: ['v1']
+        operations: ['CREATE', 'UPDATE']
+        resources: ['pods']
+  validations:
+    - message: 'Images must come from ghcr.io/durojayeesther090-rgb/ or be the approved postgres image.'
+      expression: >-
+        object.spec.containers.all(c,
+          c.image.startsWith('ghcr.io/durojayeesther090-rgb/') || c.image == 'postgres:16-alpine')
 
-    - name: run-as-non-root
-      match:
-        any:
-          - resources:
-              kinds: ["Pod"]
-              namespaces: ["payflow"]
-      validate:
-        message: "Pods must set runAsNonRoot: true."
-        pattern:
-          spec:
-            securityContext:
-              runAsNonRoot: true
+    - message: 'Pods must set runAsNonRoot: true.'
+      expression: >-
+        object.spec.?securityContext.?runAsNonRoot.orValue(false) == true
 
-    - name: no-privilege-escalation
-      match:
-        any:
-          - resources:
-              kinds: ["Pod"]
-              namespaces: ["payflow"]
-      validate:
-        message: "Containers must set allowPrivilegeEscalation: false."
-        pattern:
-          spec:
-            containers:
-              - securityContext:
-                  allowPrivilegeEscalation: false
+    - message: 'Containers must set allowPrivilegeEscalation: false.'
+      expression: >-
+        object.spec.containers.all(c,
+          c.?securityContext.?allowPrivilegeEscalation.orValue(true) == false)
 
-    - name: require-resource-limits
-      match:
-        any:
-          - resources:
-              kinds: ["Pod"]
-              namespaces: ["payflow"]
-      validate:
-        message: "CPU and memory limits are required."
-        pattern:
-          spec:
-            containers:
-              - resources:
-                  limits:
-                    cpu: "?*"
-                    memory: "?*"
+    - message: 'CPU and memory limits are required.'
+      expression: >-
+        object.spec.containers.all(c,
+          has(c.resources) && has(c.resources.limits) &&
+          'cpu' in c.resources.limits && 'memory' in c.resources.limits)
 
-    - name: disallow-latest-tag
-      match:
-        any:
-          - resources:
-              kinds: ["Pod"]
-              namespaces: ["payflow"]
-      validate:
-        message: "The ':latest' tag is not allowed."
-        pattern:
-          spec:
-            containers:
-              - image: "!*:latest"
+    - message: 'Images must have an explicit tag and must not use :latest.'
+      expression: >-
+        object.spec.containers.all(c,
+          c.image.contains(':') && !c.image.endsWith(':latest'))

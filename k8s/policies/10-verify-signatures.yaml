@@ -1,28 +1,40 @@
-apiVersion: kyverno.io/v1
-kind: ClusterPolicy
+apiVersion: policies.kyverno.io/v1
+kind: ImageValidatingPolicy
 metadata:
-  name: verify-image-signatures
+  name: verify-payflow-image-signatures
 spec:
-  validationFailureAction: Enforce
-  webhookTimeoutSeconds: 30
+  validationActions: [Deny]
   failurePolicy: Fail
-  rules:
-    - name: verify-ghcr-images
-      match:
-        any:
-          - resources:
-              kinds: ["Pod"]
-              namespaces: ["payflow"]
-      verifyImages:
-        - imageReferences:
-            - "ghcr.io/durojayeesther090-rgb/*"
-          mutateDigest: false
-          verifyDigest: false
-          required: true
-          attestors:
-            - entries:
-                - keyless:
-                    issuer: "https://token.actions.githubusercontent.com"
-                    subjectRegExp: "^https://github.com/durojayeesther090-rgb/payflow-devsecops/.*"
-                    rekor:
-                      url: https://rekor.sigstore.dev
+  webhookConfiguration:
+    timeoutSeconds: 30
+  evaluation:
+    background:
+      enabled: false
+  matchConstraints:
+    namespaceSelector:
+      matchLabels:
+        kubernetes.io/metadata.name: payflow
+    resourceRules:
+      - apiGroups: ['']
+        apiVersions: ['v1']
+        operations: ['CREATE', 'UPDATE']
+        resources: ['pods']
+  matchImageReferences:
+    - glob: 'ghcr.io/durojayeesther090-rgb/*'
+  validationConfigurations:
+    mutateDigest: false
+    verifyDigest: false
+    required: true
+  attestors:
+    - name: cosign
+      cosign:
+        keyless:
+          identities:
+            - issuer: 'https://token.actions.githubusercontent.com'
+              subjectRegExp: '^https://github\.com/durojayeesther090-rgb/payflow-devsecops/\.github/workflows/ci\.yml@refs/heads/main$'
+        ctlog:
+          url: 'https://rekor.sigstore.dev'
+  validations:
+    - expression: >-
+        images.containers.map(image, verifyImageSignatures(image, [attestors.cosign])).all(e, e > 0)
+      message: 'Image must be signed by the PayFlow CI pipeline (Cosign keyless).'
