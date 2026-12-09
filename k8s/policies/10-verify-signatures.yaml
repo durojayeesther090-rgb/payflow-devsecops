@@ -1,0 +1,28 @@
+apiVersion: kyverno.io/v1
+kind: ClusterPolicy
+metadata:
+  name: verify-image-signatures
+spec:
+  validationFailureAction: Enforce
+  webhookTimeoutSeconds: 30
+  failurePolicy: Fail
+  rules:
+    - name: verify-ghcr-images
+      match:
+        any:
+          - resources:
+              kinds: ["Pod"]
+              namespaces: ["payflow"]
+      verifyImages:
+        - imageReferences:
+            - "ghcr.io/durojayeesther090-rgb/*"
+          mutateDigest: false
+          verifyDigest: false
+          required: true
+          attestors:
+            - entries:
+                - keyless:
+                    issuer: "https://token.actions.githubusercontent.com"
+                    subjectRegExp: "^https://github.com/durojayeesther090-rgb/payflow-devsecops/.*"
+                    rekor:
+                      url: https://rekor.sigstore.dev
